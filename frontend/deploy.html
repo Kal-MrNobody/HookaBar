@@ -85,5 +85,17 @@ async function start() {
 $("go").onclick = start;
 fetch("./deploy-txs.11155111.json").then(r => r.json()).then(j => { txs = j; render([]); });
 </script>
+
+<script>
+// On mobile browsers without an injected wallet, offer to reopen this page inside the MetaMask app.
+window.addEventListener("load", () => {
+  if (window.ethereum) return;
+  const link = "https://metamask.app.link/dapp/" + location.host + location.pathname;
+  const bar = document.createElement("div");
+  bar.style.cssText = "position:sticky;top:0;z-index:99;background:#f6851b;color:#fff;padding:12px 16px;font:600 14px system-ui;text-align:center";
+  bar.innerHTML = 'No wallet detected in this browser. <a href="' + link + '" style="color:#fff;text-decoration:underline">🦊 Open this page in the MetaMask app</a>';
+  document.body.prepend(bar);
+});
+</script>
 </body>
 </html>
