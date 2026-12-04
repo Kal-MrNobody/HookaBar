@@ -1,0 +1,10 @@
+{
+  "buildCommand": "",
+  "installCommand": "",
+  "outputDirectory": ".",
+  "cleanUrls": false,
+  "redirects": [
+    { "source": "/", "destination": "/frontend/index.html", "permanent": false },
+    { "source": "/deploy", "destination": "/frontend/deploy.html", "permanent": false }
+  ]
+}
