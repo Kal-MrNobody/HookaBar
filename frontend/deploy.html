@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>HookaBar: deploy from your wallet (Sepolia)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+<script src="./wallet.js"></script>
 <style>
   body { margin:0; font-family: Inter, system-ui, sans-serif; background:#0d0f14; color:#e6e8ee; }
   main { max-width:760px; margin:0 auto; padding:24px; }
@@ -46,11 +47,12 @@ function render(states) {
 async function start() {
   $("go").disabled = true;
   try {
-    if (!window.ethereum) throw new Error("No wallet found. Open this page in MetaMask's browser or desktop Chrome with MetaMask.");
+    const eth = await window.getWallet();
+    if (!eth) throw new Error("No wallet found. Open this page in MetaMask's browser or desktop Chrome with MetaMask.");
     txs = await (await fetch("./deploy-txs.11155111.json")).json();
     const expectedFrom = (await (await fetch("../deployments/11155111.json")).json()).deployer;
     $("expected").textContent = expectedFrom;
-    const provider = new ethers.BrowserProvider(window.ethereum);
+    const provider = new ethers.BrowserProvider(eth);
     await provider.send("eth_requestAccounts", []);
     try { await provider.send("wallet_switchEthereumChain", [{ chainId: "0x" + CHAIN_ID.toString(16) }]); } catch {}
     const net = await provider.getNetwork();
@@ -86,16 +88,5 @@ $("go").onclick = start;
 fetch("./deploy-txs.11155111.json").then(r => r.json()).then(j => { txs = j; render([]); });
 </script>
 
-<script>
-// On mobile browsers without an injected wallet, offer to reopen this page inside the MetaMask app.
-window.addEventListener("load", () => {
-  if (window.ethereum) return;
-  const link = "https://metamask.app.link/dapp/" + location.host + location.pathname;
-  const bar = document.createElement("div");
-  bar.style.cssText = "position:sticky;top:0;z-index:99;background:#f6851b;color:#fff;padding:12px 16px;font:600 14px system-ui;text-align:center";
-  bar.innerHTML = 'No wallet detected in this browser. <a href="' + link + '" style="color:#fff;text-decoration:underline">🦊 Open this page in the MetaMask app</a>';
-  document.body.prepend(bar);
-});
-</script>
 </body>
 </html>
