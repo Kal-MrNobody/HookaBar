@@ -78,6 +78,7 @@
       <button id="run-vanilla" class="secondary">Sandwich the vanilla pool</button>
       <button id="run-hookabar">Sandwich the HookaBar pool</button>
     </div>
+    <p class="desc" style="margin:10px 0 0">Before each run the pool's price is reset to exactly 1:1 (one extra swap, capped by a 1:1 price limit), so both pools start from the same state every time.</p>
     <table>
       <thead><tr><th>Pool</th><th>Attacker PnL (token0)</th><th>Victim received (token1)</th><th>Tx</th></tr></thead>
       <tbody id="arena"></tbody>
@@ -151,7 +152,10 @@ const HOOK_ABI = [
   "function rebalance(int24,int24,int24,uint24)",
   "function compound()",
   "function claimCuratorFees(address) returns (uint256,uint256)",
-  "event MevTaxApplied(address indexed sender, bool zeroForOne, int24 deviationTicks, uint24 fee)"
+  "event MevTaxApplied(address indexed sender, bool zeroForOne, int24 deviationTicks, uint24 fee)",
+  "error NotOwner()", "error NotCurator()", "error DirectLiquidityDisabled()", "error InvalidRange()",
+  "error RangeNotSet()", "error ZeroShares()", "error Slippage()", "error SharesLocked()",
+  "error PriceManipulated(int24 currentTick, int24 referenceTick)", "error PoolNotInitialized()"
 ];
 const ERC20_ABI = [
   "function approve(address,uint256) returns (bool)",
@@ -241,12 +245,31 @@ async function tx(label, fn) {
     log(`${label} ✔ ${r.hash}`);
     refresh();
     return r;
-  } catch (e) { console.error(e); log(`${label} ✖ ${e?.info?.error?.message || e?.error?.message || e.shortMessage || e.message}`); }
+  } catch (e) { console.error(e); log(`${label} ✖ ${e?.revert ? "reverted: " + e.revert.name + "(" + e.revert.args.join(", ") + ")" : (e?.info?.error?.message || e?.error?.message || e.shortMessage || e.message)}`); }
+}
+
+// Pool price helpers: read slot0 from the PoolManager and reset a pool to exactly 1:1 before a sandwich,
+// so every run starts from the same state (a sandwich leaves the victim's trade in the pool).
+const Q96 = 1n << 96n;
+async function sqrtPriceOf(key) {
+  const id = ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(["address", "address", "uint24", "int24", "address"], key));
+  const slot = ethers.keccak256(ethers.concat([id, ethers.zeroPadValue("0x06", 32)]));
+  const pm = new ethers.Contract(d.poolManager, ["function extsload(bytes32) view returns (bytes32)"], provider);
+  return BigInt(await pm.extsload(slot)) & ((1n << 160n) - 1n);
+}
+async function resetPool(key, label) {
+  const sp = await sqrtPriceOf(key);
+  if (sp === Q96) return true;
+  const z = sp > Q96; // price above 1:1 -> sell token0 to bring it down, else sell token1
+  await ensureApproval(z ? t0 : t1, d.swapRouter, 10n ** 24n);
+  // exact-input swap capped by a price limit of exactly 1:1: it stops precisely at 1:1
+  return !!(await tx(`Reset ${label} pool price to 1:1`, () => router.swap(key, [z, -(10n ** 24n), Q96], [false, false], "0x")));
 }
 
 async function runSandwich(isHookaBar) {
   const front = ethers.parseUnits($("sw-front").value, 18);
   const victim = ethers.parseUnits($("sw-victim").value, 18);
+  if (!(await resetPool(isHookaBar ? hookabarKey() : vanillaKey(), isHookaBar ? "HookaBar" : "vanilla"))) return;
   await ensureApproval(t0, d.simulator, front + victim);
   const r = await tx(`Sandwich on ${isHookaBar ? "HookaBar" : "vanilla"} pool`, () =>
     sim.simulate(isHookaBar ? hookabarKey() : vanillaKey(), front, victim));
