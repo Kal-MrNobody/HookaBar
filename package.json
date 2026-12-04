@@ -1,0 +1,25 @@
+{
+  "name": "bastion-hook",
+  "version": "1.0.0",
+  "description": "Bastion: MEV-shielded curated liquidity hook for Uniswap v4 (UHI11)",
+  "scripts": {
+    "test": "forge test -vv"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kal-MrNobody/HookaBar.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/Kal-MrNobody/HookaBar/issues"
+  },
+  "homepage": "https://github.com/Kal-MrNobody/HookaBar#readme",
+  "dependencies": {
+    "@uniswap/v4-core": "1.0.2",
+    "@uniswap/v4-periphery": "1.0.3",
+    "forge-std": "github:foundry-rs/forge-std#v1.9.7",
+    "solmate": "6.8.0"
+  }
+}

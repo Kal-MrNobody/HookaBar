@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bastion: MEV-Shielded Curated Liquidity (Uniswap v4 Hook)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+<style>
+  :root { --bg:#0d0f14; --panel:#151922; --line:#252b38; --text:#e6e8ee; --muted:#8a93a6; --accent:#ff4fa3; --good:#3ddc97; --bad:#ff6b6b; --warn:#ffc857; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:16px 28px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:20px; margin:0; letter-spacing:.3px; }
+  header h1 span { color:var(--accent); }
+  .sub { color:var(--muted); font-size:13px; }
+  main { max-width:1200px; margin:0 auto; padding:24px; display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap:18px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .card h2 { font-size:15px; margin:0 0 4px; }
+  .card p.desc { color:var(--muted); font-size:12.5px; margin:0 0 14px; line-height:1.45; }
+  .wide { grid-column: 1 / -1; }
+  .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap:10px; }
+  .stat { background:#0f131b; border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat .k { color:var(--muted); font-size:11.5px; text-transform:uppercase; letter-spacing:.5px; }
+  .stat .v { font-size:18px; margin-top:4px; font-variant-numeric: tabular-nums; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; background:#0f131b; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font-size:14px; }
+  .row { display:flex; gap:10px; } .row > * { flex:1; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:9px; padding:10px 14px; font-weight:600; cursor:pointer; margin-top:12px; font-size:13.5px; }
+  button.secondary { background:#2a3142; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .good { color:var(--good); } .bad { color:var(--bad); } .warn { color:var(--warn); }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; margin-top:12px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); font-variant-numeric: tabular-nums; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  #log { font-family: ui-monospace, Menlo, monospace; font-size:12px; color:var(--muted); max-height:160px; overflow:auto; white-space:pre-wrap; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:20px; font-size:11.5px; background:#22293a; color:var(--muted); }
+  .feebar { height:8px; border-radius:6px; background:#22293a; overflow:hidden; margin-top:6px; }
+  .feebar > div { height:100%; background:linear-gradient(90deg, var(--good), var(--warn), var(--bad)); width:0%; transition:width .4s; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🏰 <span>Bastion</span> Hook</h1>
+    <div class="sub">MEV-shielded, curator-managed liquidity for Uniswap v4: reversal tax · JIT shield · manipulation-guarded rebalancing</div>
+  </div>
+  <div style="text-align:right">
+    <button id="connect">Connect Wallet</button>
+    <div class="sub" id="acct">not connected</div>
+  </div>
+</header>
+
+<main>
+  <section class="card wide">
+    <h2>Live pool state <span class="pill" id="net">-</span></h2>
+    <p class="desc">The hook stores the tick at the start of each anchor window (block). Swaps that move <b>with</b> the window's price move pay the base fee. Swaps that <b>reverse</b> it, like a sandwich back-run, pay an extra fee proportional to the reversed deviation, and that fee goes to the vault's LPs.</p>
+    <div class="stats">
+      <div class="stat"><div class="k">Current tick</div><div class="v" id="s-tick">-</div></div>
+      <div class="stat"><div class="k">Anchor tick (block)</div><div class="v" id="s-anchor">-</div></div>
+      <div class="stat"><div class="k">Fee: sell token0 now</div><div class="v" id="s-fee0">-</div><div class="feebar"><div id="b-fee0"></div></div></div>
+      <div class="stat"><div class="k">Fee: sell token1 now</div><div class="v" id="s-fee1">-</div><div class="feebar"><div id="b-fee1"></div></div></div>
+      <div class="stat"><div class="k">Vault TVL (t0 / t1)</div><div class="v" id="s-tvl">-</div></div>
+      <div class="stat"><div class="k">Managed range</div><div class="v" id="s-range">-</div></div>
+      <div class="stat"><div class="k">Taxed / total swaps</div><div class="v" id="s-swaps">-</div></div>
+      <div class="stat"><div class="k">Curator fees (t0 / t1)</div><div class="v" id="s-cfees">-</div></div>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>⚔️ Sandwich arena</h2>
+    <p class="desc">Replays an atomic sandwich bundle (attacker front-run → victim swap → attacker back-run) exactly as a block builder would order it, on a <b>vanilla 0.30% pool</b> and on the <b>Bastion pool</b>. Both pools hold identical liquidity in the same range.</p>
+    <div class="row">
+      <div><label>Attacker front-run (token0)</label><input id="sw-front" value="5" /></div>
+      <div><label>Victim swap (token0)</label><input id="sw-victim" value="20" /></div>
+    </div>
+    <div class="row">
+      <button id="run-vanilla" class="secondary">Sandwich the vanilla pool</button>
+      <button id="run-bastion">Sandwich the Bastion pool</button>
+    </div>
+    <table>
+      <thead><tr><th>Pool</th><th>Attacker PnL (token0)</th><th>Victim received (token1)</th><th>Tx</th></tr></thead>
+      <tbody id="arena"></tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>🔁 Swap on Bastion</h2>
+    <p class="desc">Swap through the hooked pool. Swap twice in opposite directions inside one block (or watch the fee panel after a big trade) to see the reversal tax.</p>
+    <label>Direction</label>
+    <select id="swap-dir"><option value="1">Sell token0 → token1</option><option value="0">Sell token1 → token0</option></select>
+    <label>Amount in</label><input id="swap-amt" value="1" />
+    <button id="do-swap">Swap</button>
+  </section>
+
+  <section class="card">
+    <h2>🏦 Vault (LP)</h2>
+    <p class="desc">Direct liquidity provision is disabled (JIT shield). LPs mint pro-rata vault shares, priced from liquidity plus idle balances and never from spot price. Shares stay locked for a few blocks after a deposit.</p>
+    <div class="stats">
+      <div class="stat"><div class="k">Your shares</div><div class="v" id="v-shares">-</div></div>
+      <div class="stat"><div class="k">Unlock block</div><div class="v" id="v-unlock">-</div></div>
+    </div>
+    <label>Shares</label><input id="v-amt" value="10" />
+    <div class="row">
+      <button id="v-faucet" class="secondary">Mint test tokens</button>
+      <button id="v-deposit">Deposit</button>
+      <button id="v-withdraw" class="secondary">Withdraw</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>🧭 Curator console</h2>
+    <p class="desc">The whitelisted curator re-ranges the vault and earns a performance fee. A rebalance reverts if price was pushed away from the anchor in the same block, or drifted from the tick the curator expected.</p>
+    <div class="row">
+      <div><label>New lower tick</label><input id="c-lower" value="-1200" /></div>
+      <div><label>New upper tick</label><input id="c-upper" value="1200" /></div>
+    </div>
+    <label>Tolerance (ticks) vs current tick</label><input id="c-tol" value="10" />
+    <div class="row">
+      <button id="c-rebalance">Rebalance</button>
+      <button id="c-compound" class="secondary">Compound fees</button>
+      <button id="c-claim" class="secondary">Claim curator fees</button>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>Activity</h2>
+    <div id="log"></div>
+  </section>
+</main>
+
+<script>
+const { ethers } = window;
+const HOOK_ABI = [
+  "function quoteFee(bool) view returns (uint24 fee, int24 deviation)",
+  "function currentTick() view returns (int24)",
+  "function anchorTick() view returns (int24)",
+  "function anchorBlock() view returns (uint64)",
+  "function totalAssets() view returns (uint256, uint256)",
+  "function tickLower() view returns (int24)",
+  "function tickUpper() view returns (int24)",
+  "function taxedSwaps() view returns (uint256)",
+  "function totalSwaps() view returns (uint256)",
+  "function curatorFees0() view returns (uint256)",
+  "function curatorFees1() view returns (uint256)",
+  "function balanceOf(address) view returns (uint256)",
+  "function unlockBlock(address) view returns (uint256)",
+  "function previewDeposit(uint256) view returns (uint256, uint256)",
+  "function deposit(uint256,uint256,uint256,address) returns (uint256,uint256)",
+  "function withdraw(uint256,uint256,uint256,address) returns (uint256,uint256)",
+  "function rebalance(int24,int24,int24,uint24)",
+  "function compound()",
+  "function claimCuratorFees(address) returns (uint256,uint256)",
+  "event MevTaxApplied(address indexed sender, bool zeroForOne, int24 deviationTicks, uint24 fee)"
+];
+const ERC20_ABI = [
+  "function approve(address,uint256) returns (bool)",
+  "function allowance(address,address) view returns (uint256)",
+  "function balanceOf(address) view returns (uint256)",
+  "function mint(address,uint256)"
+];
+const ROUTER_ABI = [
+  "function swap((address,address,uint24,int24,address) key, (bool,int256,uint160) params, (bool,bool) settings, bytes hookData) payable returns (int256)"
+];
+const SIM_ABI = [
+  "function simulate((address,address,uint24,int24,address) key, uint256 frontIn0, uint256 victimIn0) returns (int256, uint256)",
+  "event SandwichResult(bytes32 indexed poolId, uint256 frontIn0, uint256 victimIn0, uint256 victimOut1, int256 attackerPnl0)"
+];
+const DYNAMIC_FEE = 0x800000;
+const MIN_SQRT = 4295128739n + 1n;
+const MAX_SQRT = 1461446703485210103287273052203988822378723970342n - 1n;
+
+let provider, signer, me, d, hook, router, sim, t0, t1;
+const $ = (id) => document.getElementById(id);
+const log = (m) => { $("log").textContent = `[${new Date().toLocaleTimeString()}] ${m}\n` + $("log").textContent; };
+const fmt = (x, dp = 4) => Number(ethers.formatUnits(x, 18)).toLocaleString(undefined, { maximumFractionDigits: dp });
+const pct = (fee) => (Number(fee) / 10000).toFixed(2) + "%";
+const bastionKey = () => [d.token0, d.token1, DYNAMIC_FEE, 60, d.hook];
+const vanillaKey = () => [d.token0, d.token1, 3000, 60, ethers.ZeroAddress];
+
+async function connect() {
+  if (!window.ethereum) return alert("Install MetaMask");
+  provider = new ethers.BrowserProvider(window.ethereum);
+  await provider.send("eth_requestAccounts", []);
+  signer = await provider.getSigner();
+  me = await signer.getAddress();
+  const { chainId } = await provider.getNetwork();
+  const res = await fetch(`../deployments/${chainId}.json`).catch(() => null);
+  if (!res || !res.ok) { log(`No deployment found for chain ${chainId}. Switch network.`); return; }
+  d = await res.json();
+  hook = new ethers.Contract(d.hook, HOOK_ABI, signer);
+  router = new ethers.Contract(d.swapRouter, ROUTER_ABI, signer);
+  sim = new ethers.Contract(d.simulator, SIM_ABI, signer);
+  t0 = new ethers.Contract(d.token0, ERC20_ABI, signer);
+  t1 = new ethers.Contract(d.token1, ERC20_ABI, signer);
+  $("acct").textContent = me.slice(0, 6) + "…" + me.slice(-4);
+  $("net").textContent = `chain ${chainId}`;
+  log(`Connected. Hook ${d.hook}`);
+  refresh();
+  setInterval(refresh, 6000);
+}
+
+async function refresh() {
+  if (!hook) return;
+  try {
+    const [tick, aTick, aBlock, q0, q1, tvl, lo, hi, taxed, total, c0, c1, bal, unl] = await Promise.all([
+      hook.currentTick(), hook.anchorTick(), hook.anchorBlock(), hook.quoteFee(true), hook.quoteFee(false),
+      hook.totalAssets(), hook.tickLower(), hook.tickUpper(), hook.taxedSwaps(), hook.totalSwaps(),
+      hook.curatorFees0(), hook.curatorFees1(), hook.balanceOf(me), hook.unlockBlock(me)
+    ]);
+    $("s-tick").textContent = tick;
+    $("s-anchor").textContent = `${aTick} (#${aBlock})`;
+    setFee("0", q0); setFee("1", q1);
+    $("s-tvl").textContent = `${fmt(tvl[0], 2)} / ${fmt(tvl[1], 2)}`;
+    $("s-range").textContent = `[${lo}, ${hi}]`;
+    $("s-swaps").textContent = `${taxed} / ${total}`;
+    $("s-cfees").textContent = `${fmt(c0)} / ${fmt(c1)}`;
+    $("v-shares").textContent = fmt(bal);
+    $("v-unlock").textContent = unl.toString();
+  } catch (e) { console.error(e); }
+}
+function setFee(i, q) {
+  const fee = Number(q[0]);
+  $("s-fee" + i).innerHTML = `<span class="${fee > 3000 ? "bad" : "good"}">${pct(fee)}</span> <span class="sub">dev ${q[1]}</span>`;
+  $("b-fee" + i).style.width = Math.min(100, (fee / 100000) * 100) + "%";
+}
+
+async function ensureApproval(token, spender, amount) {
+  const a = await token.allowance(me, spender);
+  if (a < amount) { log("Approving…"); await (await token.approve(spender, ethers.MaxUint256)).wait(); }
+}
+
+async function tx(label, fn) {
+  try {
+    log(label + "…");
+    const t = await fn();
+    const r = await t.wait();
+    log(`${label} ✔ ${r.hash}`);
+    refresh();
+    return r;
+  } catch (e) { log(`${label} ✖ ${e.shortMessage || e.message}`); }
+}
+
+async function runSandwich(isBastion) {
+  const front = ethers.parseUnits($("sw-front").value, 18);
+  const victim = ethers.parseUnits($("sw-victim").value, 18);
+  await ensureApproval(t0, d.simulator, front + victim);
+  const r = await tx(`Sandwich on ${isBastion ? "Bastion" : "vanilla"} pool`, () =>
+    sim.simulate(isBastion ? bastionKey() : vanillaKey(), front, victim));
+  if (!r) return;
+  const iface = new ethers.Interface(SIM_ABI);
+  for (const l of r.logs) {
+    try {
+      const ev = iface.parseLog(l);
+      if (ev && ev.name === "SandwichResult") {
+        const pnl = ev.args.attackerPnl0;
+        const row = document.createElement("tr");
+        row.innerHTML = `<td>${isBastion ? "🏰 Bastion" : "🍦 Vanilla 0.30%"}</td>
+          <td class="${pnl > 0n ? "bad" : "good"}">${pnl > 0n ? "+" : ""}${fmt(pnl)} ${pnl > 0n ? "(attacker wins)" : "(attacker loses)"}</td>
+          <td>${fmt(ev.args.victimOut1)}</td><td class="sub">${r.hash.slice(0, 10)}…</td>`;
+        $("arena").prepend(row);
+      }
+    } catch {}
+  }
+}
+
+$("connect").onclick = connect;
+$("run-vanilla").onclick = () => runSandwich(false);
+$("run-bastion").onclick = () => runSandwich(true);
+$("do-swap").onclick = async () => {
+  const z = $("swap-dir").value === "1";
+  const amt = ethers.parseUnits($("swap-amt").value, 18);
+  await ensureApproval(z ? t0 : t1, d.swapRouter, amt);
+  const q = await hook.quoteFee(z);
+  log(`Quoted LP fee for this swap: ${pct(q[0])}`);
+  await tx("Swap", () => router.swap(bastionKey(), [z, -amt, z ? MIN_SQRT : MAX_SQRT], [false, false], "0x"));
+};
+$("v-faucet").onclick = async () => {
+  await tx("Mint 1000 token0", () => t0.mint(me, ethers.parseUnits("1000", 18)));
+  await tx("Mint 1000 token1", () => t1.mint(me, ethers.parseUnits("1000", 18)));
+};
+$("v-deposit").onclick = async () => {
+  const s = ethers.parseUnits($("v-amt").value, 18);
+  const [a0, a1] = await hook.previewDeposit(s);
+  await ensureApproval(t0, d.hook, a0 + 10n); await ensureApproval(t1, d.hook, a1 + 10n);
+  await tx(`Deposit (needs ~${fmt(a0)} t0 + ${fmt(a1)} t1)`, () => hook.deposit(s, a0 * 101n / 100n + 10n, a1 * 101n / 100n + 10n, me));
+};
+$("v-withdraw").onclick = () => tx("Withdraw", () => hook.withdraw(ethers.parseUnits($("v-amt").value, 18), 0, 0, me));
+$("c-rebalance").onclick = async () => {
+  const tick = await hook.currentTick();
+  await tx("Rebalance", () => hook.rebalance(parseInt($("c-lower").value), parseInt($("c-upper").value), tick, parseInt($("c-tol").value)));
+};
+$("c-compound").onclick = () => tx("Compound", () => hook.compound());
+$("c-claim").onclick = () => tx("Claim curator fees", () => hook.claimCuratorFees(me));
+</script>
+</body>
+</html>

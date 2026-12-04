@@ -1,0 +1,5 @@
+@uniswap/v4-core/=node_modules/@uniswap/v4-core/
+@uniswap/v4-periphery/=node_modules/@uniswap/v4-periphery/
+v4-core-test/=node_modules/@uniswap/v4-core/test/
+forge-std/=node_modules/forge-std/src/
+solmate/=node_modules/solmate/
