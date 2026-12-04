@@ -125,16 +125,16 @@ HOOKABAR_ADMIN=<your wallet> forge script script/DeployHookaBar.s.sol \
 
 ## 6. Deployments
 
-**Ethereum Sepolia** (chain 11155111), deployed from the project wallet `0xC07d95248860eD400A3964154e9169903Cbfa8ce` through [`frontend/deploy.html`](frontend/deploy.html), which replays the `DeployHookaBar` broadcast via MetaMask:
+**Ethereum Sepolia** (chain 11155111), deployed from the project wallet `0xC07d95248860eD400A3964154e9169903Cbfa8ce` through [`frontend/deploy.html`](frontend/deploy.html), which replays the `DeployHookaBar` broadcast via MetaMask (every contract is created through the canonical CREATE2 factory, so addresses are deterministic):
 
 | Contract | Address |
 |---|---|
 | Uniswap v4 PoolManager | [`0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`](https://sepolia.etherscan.io/address/0xE03A1074c86CFeDd5C142C4F04F1a1536e203543) |
 | **HookaBarHook** | [`0x417cc330BD552bE68AC2276F5Cc2CC0614F5f880`](https://sepolia.etherscan.io/address/0x417cc330BD552bE68AC2276F5Cc2CC0614F5f880) |
-| Token0 (HBA/HBB) | [`0xab3a8aEC53E32E2094A2BBbA5f1297208F6D5793`](https://sepolia.etherscan.io/address/0xab3a8aEC53E32E2094A2BBbA5f1297208F6D5793) |
-| Token1 | [`0xC5919d4acDf7d10a4033f7aB285D18a6eE346725`](https://sepolia.etherscan.io/address/0xC5919d4acDf7d10a4033f7aB285D18a6eE346725) |
-| PoolSwapTest router | [`0x870eF8d3b3F21EC30F74405fF6aE8d2E3502C3Bc`](https://sepolia.etherscan.io/address/0x870eF8d3b3F21EC30F74405fF6aE8d2E3502C3Bc) |
-| SandwichSimulator (demo) | [`0xe9172CB5af2556551168BbA6C9c0872bf7cC8E54`](https://sepolia.etherscan.io/address/0xe9172CB5af2556551168BbA6C9c0872bf7cC8E54) |
+| Token0 (HBA/HBB) | [`0x1E7Bd046d8BDB174C9B1a098D18A2a95b4c304ee`](https://sepolia.etherscan.io/address/0x1E7Bd046d8BDB174C9B1a098D18A2a95b4c304ee) |
+| Token1 | [`0xFa349cA276dc49A8b0536504894c217B91047eb2`](https://sepolia.etherscan.io/address/0xFa349cA276dc49A8b0536504894c217B91047eb2) |
+| PoolSwapTest router | [`0x5cAd4b260c8988c65f04BC77a21F149896ac3293`](https://sepolia.etherscan.io/address/0x5cAd4b260c8988c65f04BC77a21F149896ac3293) |
+| SandwichSimulator (demo) | [`0x63D6593E8741beFDf588199D8c70Da7505f100c2`](https://sepolia.etherscan.io/address/0x63D6593E8741beFDf588199D8c70Da7505f100c2) |
 
 Frontend: `https://kal-mrnobody.github.io/HookaBar/frontend/` (GitHub Pages from `main`, root folder).
 

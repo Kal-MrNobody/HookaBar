@@ -22,6 +22,9 @@ import {SandwichSimulator} from "../src/demo/SandwichSimulator.sol";
 ///         Writes all addresses to deployments/<chainId>.json for the frontend & demo script.
 contract DeployHookaBar is Script {
     address constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
+    /// @dev Every contract is deployed through the CREATE2 factory, so each transaction has a `to` address
+    ///      (MetaMask mobile refuses raw contract-creation transactions) and addresses don't depend on nonce.
+    bytes32 constant DEPLOY_SALT = keccak256("HookaBar UHI11 v1");
     uint160 constant SQRT_PRICE_1_1 = 79228162514264337593543950336;
     int24 constant LOWER = -600;
     int24 constant UPPER = 600;
@@ -55,15 +58,15 @@ contract DeployHookaBar is Script {
     }
 
     function _deployCore() internal {
-        MockERC20 tA = new MockERC20("HookaBar Test Token A", "HBA", 18);
-        MockERC20 tB = new MockERC20("HookaBar Test Token B", "HBB", 18);
+        MockERC20 tA = new MockERC20{salt: DEPLOY_SALT}("HookaBar Test Token A", "HBA", 18);
+        MockERC20 tB = new MockERC20{salt: DEPLOY_SALT}("HookaBar Test Token B", "HBB", 18);
         (t0, t1) = address(tA) < address(tB) ? (tA, tB) : (tB, tA);
         t0.mint(deployer, 1_000_000e18);
         t1.mint(deployer, 1_000_000e18);
 
-        swapRouter = new PoolSwapTest(manager);
-        lpRouter = new PoolModifyLiquidityTest(manager);
-        simulator = new SandwichSimulator(swapRouter);
+        swapRouter = new PoolSwapTest{salt: DEPLOY_SALT}(manager);
+        lpRouter = new PoolModifyLiquidityTest{salt: DEPLOY_SALT}(manager);
+        simulator = new SandwichSimulator{salt: DEPLOY_SALT}(swapRouter);
 
         HookaBarHook.MevConfig memory cfg = HookaBarHook.MevConfig({
             baseFee: 3000,
