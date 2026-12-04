@@ -237,6 +237,16 @@ async function ensureApproval(token, spender, amount) {
   if (a < amount) { log("Approving…"); await (await token.approve(spender, ethers.MaxUint256)).wait(); }
 }
 
+// Turn a failed call into a readable message, decoding HookaBar custom errors (e.g. SharesLocked()).
+function explain(e) {
+  if (e?.revert) return `reverted: ${e.revert.name}(${e.revert.args.join(", ")})`;
+  const data = e?.data || e?.info?.error?.data || e?.error?.data;
+  if (typeof data === "string" && data.length >= 10 && hook) {
+    try { const er = hook.interface.parseError(data); if (er) return `reverted: ${er.name}(${er.args.join(", ")})`; } catch {}
+  }
+  return e?.info?.error?.message || e?.error?.message || e?.shortMessage || e?.message || String(e);
+}
+
 async function tx(label, fn) {
   try {
     log(label + "…");
@@ -245,7 +255,7 @@ async function tx(label, fn) {
     log(`${label} ✔ ${r.hash}`);
     refresh();
     return r;
-  } catch (e) { console.error(e); log(`${label} ✖ ${e?.revert ? "reverted: " + e.revert.name + "(" + e.revert.args.join(", ") + ")" : (e?.info?.error?.message || e?.error?.message || e.shortMessage || e.message)}`); }
+  } catch (e) { console.error(e); log(`${label} ✖ ${explain(e)}`); }
 }
 
 // Pool price helpers: read slot0 from the PoolManager and reset a pool to exactly 1:1 before a sandwich,
