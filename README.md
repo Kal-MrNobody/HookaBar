@@ -10,7 +10,7 @@ HookaBar is a Uniswap v4 hook that turns a pool into a **curator-managed liquidi
 | **JIT Shield** | Just-in-time liquidity skimming LP fees | Direct `addLiquidity` is blocked; liquidity only enters through the vault, and shares are locked for `minLockBlocks` (the lock follows share transfers). |
 | **Guarded Curation** | Sandwiching the curator's rebalance; share-price manipulation | `rebalance()` reverts if the price was pushed away from the block's anchor or from the curator's expected tick. Vault shares are priced pro-rata, never from spot price. |
 
-🎬 **Demo video (3:58):** [`demo/HookaBar-demo.mp4`](demo/HookaBar-demo.mp4) · **Live app:** https://hookabar.vercel.app
+🎬 **Demo video (3:58):** [`demo/HookaBar-demo.mp4`](demo/HookaBar-demo.mp4) · 📊 **Slides:** [`docs/HookaBar-deck.pptx`](docs/HookaBar-deck.pptx) · **Live app:** https://hookabar.vercel.app
 
 ---
 
