@@ -181,9 +181,10 @@ const vanillaKey = () => [d.token0, d.token1, 3000, 60, ethers.ZeroAddress];
 async function connect() {
   const eth = await window.getWallet();
   if (!eth) return alert("No wallet found. Open this page in the MetaMask app browser.");
-  provider = new ethers.BrowserProvider(eth);
-  await provider.send("eth_requestAccounts", []);
-  try { await provider.send("wallet_switchEthereumChain", [{ chainId: "0xaa36a7" }]); provider = new ethers.BrowserProvider(eth); } catch {}
+  await eth.request({ method: "eth_requestAccounts" });
+  try { await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] }); } catch {}
+  const rpcUrl = new URLSearchParams(location.search).get("rpc") || "https://ethereum-sepolia-rpc.publicnode.com";
+  provider = new ethers.BrowserProvider(window.wrapWallet(eth, rpcUrl));
   signer = await provider.getSigner();
   me = await signer.getAddress();
   const { chainId } = await provider.getNetwork();
@@ -240,7 +241,7 @@ async function tx(label, fn) {
     log(`${label} ✔ ${r.hash}`);
     refresh();
     return r;
-  } catch (e) { log(`${label} ✖ ${e.shortMessage || e.message}`); }
+  } catch (e) { console.error(e); log(`${label} ✖ ${e?.info?.error?.message || e?.error?.message || e.shortMessage || e.message}`); }
 }
 
 async function runSandwich(isHookaBar) {

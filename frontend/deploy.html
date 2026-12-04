@@ -44,6 +44,20 @@ function render(states) {
   }).join("");
 }
 
+const RPC = new ethers.JsonRpcProvider(new URLSearchParams(location.search).get("rpc") || "https://ethereum-sepolia-rpc.publicnode.com", CHAIN_ID, { staticNetwork: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function errText(e) {
+  return e?.info?.error?.message || e?.error?.message || e?.data?.message || e?.shortMessage || e?.message ||
+    (typeof e === "object" ? JSON.stringify(e) : String(e));
+}
+async function waitReceipt(hash) {
+  for (;;) {
+    const rc = await RPC.getTransactionReceipt(hash).catch(() => null);
+    if (rc) return rc;
+    await sleep(3000);
+  }
+}
+
 async function start() {
   $("go").disabled = true;
   try {
@@ -52,35 +66,39 @@ async function start() {
     txs = await (await fetch("./deploy-txs.11155111.json")).json();
     const expectedFrom = (await (await fetch("../deployments/11155111.json")).json()).deployer;
     $("expected").textContent = expectedFrom;
-    const provider = new ethers.BrowserProvider(eth);
-    await provider.send("eth_requestAccounts", []);
-    try { await provider.send("wallet_switchEthereumChain", [{ chainId: "0x" + CHAIN_ID.toString(16) }]); } catch {}
-    const net = await provider.getNetwork();
-    if (Number(net.chainId) !== CHAIN_ID) throw new Error("Please switch MetaMask to Sepolia");
-    const signer = await provider.getSigner();
-    const me = await signer.getAddress();
-    if (me.toLowerCase() !== expectedFrom.toLowerCase()) throw new Error(`Connected ${me}, but the deployment was built for ${expectedFrom}`);
+
+    const accounts = await eth.request({ method: "eth_requestAccounts" });
+    let chain = await eth.request({ method: "eth_chainId" });
+    if (parseInt(chain, 16) !== CHAIN_ID) {
+      await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
+      chain = await eth.request({ method: "eth_chainId" });
+    }
+    if (parseInt(chain, 16) !== CHAIN_ID) throw new Error("Please switch MetaMask to the Sepolia network");
+    const me = accounts[0];
+    if (me.toLowerCase() !== expectedFrom.toLowerCase()) throw new Error(`Connected ${me}, but the deployment was built for ${expectedFrom}. Switch MetaMask account.`);
 
     const states = [];
     for (let i = 0; i < txs.length; i++) {
       const t = txs[i];
       const want = parseInt(t.nonce);
-      const nonce = await provider.getTransactionCount(me, "pending");
+      const nonce = await RPC.getTransactionCount(me, "pending");
       if (nonce > want) { states[i] = "done"; render(states); continue; }
-      if (nonce < want) throw new Error(`Nonce gap: wallet nonce ${nonce}, expected ${want}`);
+      if (nonce < want) throw new Error(`Nonce gap: wallet nonce ${nonce}, expected ${want}. Wait a few seconds and press Start again.`);
       states[i] = "run"; render(states);
       $("status").textContent = `Confirm step ${i + 1}/${txs.length} in MetaMask: ${t.label}`;
-      const req = { to: t.to || undefined, data: t.data, value: BigInt(t.value || "0x0"), gasLimit: BigInt(t.gas) * 13n / 10n, nonce: want };
-      const sent = await signer.sendTransaction(req);
-      $("status").textContent = `Waiting for step ${i + 1} to confirm… ${sent.hash}`;
-      const rc = await sent.wait();
-      if (rc.status !== 1) { states[i] = "err"; render(states); throw new Error("Transaction reverted: " + sent.hash); }
+      const tx = { from: me, data: t.data, value: "0x0", gas: "0x" + (BigInt(t.gas) * 13n / 10n).toString(16) };
+      if (t.to) tx.to = t.to;
+      const hash = await eth.request({ method: "eth_sendTransaction", params: [tx] });
+      $("status").textContent = `Waiting for step ${i + 1} to confirm… ${hash}`;
+      const rc = await waitReceipt(hash);
+      if (rc.status !== 1) { states[i] = "err"; render(states); throw new Error("Transaction reverted: " + hash); }
       states[i] = "done"; render(states);
     }
     $("status").textContent = "All steps done.";
     $("after").style.display = "block";
   } catch (e) {
-    $("status").innerHTML = `<span class="err">${e.shortMessage || e.message}</span>`;
+    console.error(e);
+    $("status").innerHTML = `<span class="err">${errText(e)}</span>`;
     $("go").disabled = false;
   }
 }

@@ -37,3 +37,30 @@
     document.body.prepend(bar);
   });
 })();
+
+// Wrap an EIP-1193 wallet: send only signing/account calls to the wallet (with minimal, clean tx params)
+// and serve every read from a public RPC. Avoids MetaMask-mobile quirks ("could not coalesce error").
+window.wrapWallet = function (eth, rpcUrl) {
+  let id = 0;
+  const WALLET = new Set(["eth_requestAccounts", "eth_accounts", "eth_chainId", "wallet_switchEthereumChain",
+    "wallet_addEthereumChain", "personal_sign", "eth_signTypedData_v4", "eth_sendTransaction"]);
+  return {
+    on: (...a) => eth.on && eth.on(...a),
+    removeListener: (...a) => eth.removeListener && eth.removeListener(...a),
+    request: async ({ method, params }) => {
+      if (method === "eth_sendTransaction") {
+        const t = params[0];
+        const clean = { from: t.from, data: t.data || "0x", value: t.value || "0x0" };
+        if (t.to) clean.to = t.to;
+        if (t.gas || t.gasLimit) clean.gas = t.gas || t.gasLimit;
+        return eth.request({ method, params: [clean] });
+      }
+      if (WALLET.has(method)) return eth.request({ method, params });
+      const r = await fetch(rpcUrl, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params: params || [] }) });
+      const j = await r.json();
+      if (j.error) throw j.error;
+      return j.result;
+    },
+  };
+};
