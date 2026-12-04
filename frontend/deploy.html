@@ -25,6 +25,7 @@
   <p>This page sends the pre-built HookaBar deployment from <b>your</b> connected wallet on <b>Ethereum Sepolia</b>, one transaction at a time. Each one needs a MetaMask confirmation. Your private key never leaves MetaMask. The transactions are the exact ones produced by <code>forge script script/DeployHookaBar.s.sol</code> for deployer <code id="expected"></code>, and were tested on a fork of Sepolia.</p>
   <p>Don't send any other transaction from this wallet until all steps are ✅: contract addresses depend on your nonce. If you close the page, just reopen it and press Start again. Finished steps are detected and skipped.</p>
   <button id="go">Connect &amp; Start deployment</button>
+  <div id="acctinfo" style="color:#8a93a6;font-size:13px"></div>
   <div id="status"></div>
   <ol id="list"></ol>
   <div id="after" style="display:none">
@@ -58,6 +59,24 @@ async function waitReceipt(hash) {
   }
 }
 
+// Make sure the expected account is authorized for this site on the *current* chain.
+async function ensureAccount(eth, expected) {
+  const pickAcc = (list) => (list || []).find((a) => a.toLowerCase() === expected.toLowerCase());
+  let acc = pickAcc(await eth.request({ method: "eth_accounts" }));
+  if (!acc) acc = pickAcc(await eth.request({ method: "eth_requestAccounts" }));
+  if (!acc) {
+    try { await eth.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] }); } catch (e) {}
+    acc = pickAcc(await eth.request({ method: "eth_accounts" }));
+  }
+  if (!acc) {
+    const list = await eth.request({ method: "eth_accounts" }).catch(() => []);
+    throw new Error(`MetaMask did not authorize ${expected} for this site on Sepolia (authorized: ${JSON.stringify(list)}). ` +
+      "In MetaMask: switch to Sepolia + Account 1, then tap the site icon/“Connected” and connect Account 1, and press Start again.");
+  }
+  $("acctinfo").textContent = `Wallet: ${acc} on Sepolia ✔`;
+  return acc;
+}
+
 async function start() {
   $("go").disabled = true;
   try {
@@ -67,16 +86,14 @@ async function start() {
     const expectedFrom = (await (await fetch("../deployments/11155111.json")).json()).deployer;
     $("expected").textContent = expectedFrom;
 
-    const accounts = await eth.request({ method: "eth_requestAccounts" });
+    // 1) switch to Sepolia FIRST, 2) then (re)request accounts so the permission covers Sepolia
     let chain = await eth.request({ method: "eth_chainId" });
     if (parseInt(chain, 16) !== CHAIN_ID) {
       await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] });
       chain = await eth.request({ method: "eth_chainId" });
     }
     if (parseInt(chain, 16) !== CHAIN_ID) throw new Error("Please switch MetaMask to the Sepolia network");
-    const me = accounts[0];
-    if (me.toLowerCase() !== expectedFrom.toLowerCase()) throw new Error(`Connected ${me}, but the deployment was built for ${expectedFrom}. Switch MetaMask account.`);
-
+    const me = await ensureAccount(eth, expectedFrom);
     const states = [];
     for (let i = 0; i < txs.length; i++) {
       const t = txs[i];
@@ -86,7 +103,8 @@ async function start() {
       if (nonce < want) throw new Error(`Nonce gap: wallet nonce ${nonce}, expected ${want}. Wait a few seconds and press Start again.`);
       states[i] = "run"; render(states);
       $("status").textContent = `Confirm step ${i + 1}/${txs.length} in MetaMask: ${t.label}`;
-      const tx = { from: me, data: t.data, value: "0x0", gas: "0x" + (BigInt(t.gas) * 13n / 10n).toString(16) };
+      const from = await ensureAccount(eth, expectedFrom);
+      const tx = { from, data: t.data, value: "0x0", gas: "0x" + (BigInt(t.gas) * 13n / 10n).toString(16) };
       if (t.to) tx.to = t.to;
       const hash = await eth.request({ method: "eth_sendTransaction", params: [tx] });
       $("status").textContent = `Waiting for step ${i + 1} to confirm… ${hash}`;

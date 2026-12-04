@@ -181,8 +181,8 @@ const vanillaKey = () => [d.token0, d.token1, 3000, 60, ethers.ZeroAddress];
 async function connect() {
   const eth = await window.getWallet();
   if (!eth) return alert("No wallet found. Open this page in the MetaMask app browser.");
-  await eth.request({ method: "eth_requestAccounts" });
   try { await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0xaa36a7" }] }); } catch {}
+  await eth.request({ method: "eth_requestAccounts" }); // after switching, so access covers Sepolia
   const rpcUrl = new URLSearchParams(location.search).get("rpc") || "https://ethereum-sepolia-rpc.publicnode.com";
   provider = new ethers.BrowserProvider(window.wrapWallet(eth, rpcUrl));
   signer = await provider.getSigner();
