@@ -23,7 +23,7 @@
 <main>
   <h1>🪝 <span>HookaBar</span>: deploy with your own wallet</h1>
   <p>This page sends the pre-built HookaBar deployment from <b>your</b> connected wallet on <b>Ethereum Sepolia</b>, one transaction at a time. Each one needs a MetaMask confirmation. Your private key never leaves MetaMask. The transactions are the exact ones produced by <code>forge script script/DeployHookaBar.s.sol</code> for deployer <code id="expected"></code>, and were tested on a fork of Sepolia.</p>
-  <p>Don't send any other transaction from this wallet until all steps are ✅: contract addresses depend on your nonce. If you close the page, just reopen it and press Start again. Finished steps are detected and skipped.</p>
+  <p>Every step is checked against the live chain: a step only turns ✅ after Sepolia confirms it succeeded. If anything stops, just press Start again: finished steps are detected and skipped.</p>
   <button id="go">Connect &amp; Start deployment</button>
   <div id="acctinfo" style="color:#8a93a6;font-size:13px"></div>
   <div id="status"></div>
@@ -50,6 +50,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function errText(e) {
   return e?.info?.error?.message || e?.error?.message || e?.data?.message || e?.shortMessage || e?.message ||
     (typeof e === "object" ? JSON.stringify(e) : String(e));
+}
+async function retry(fn, tries = 6) {
+  for (let k = 0; ; k++) {
+    try { return await fn(); } catch (e) { if (k >= tries - 1) throw e; await sleep(3000); }
+  }
+}
+async function codeAt(addr, expectCode) {
+  for (let k = 0; k < (expectCode ? 6 : 1); k++) {
+    const c = await RPC.getCode(addr).catch(() => "0x");
+    if (c && c !== "0x") return c;
+    if (expectCode) await sleep(3000);
+  }
+  return "0x";
 }
 async function waitReceipt(hash) {
   for (;;) {
@@ -94,24 +107,47 @@ async function start() {
     }
     if (parseInt(chain, 16) !== CHAIN_ID) throw new Error("Please switch MetaMask to the Sepolia network");
     const me = await ensureAccount(eth, expectedFrom);
+    // Progress is tracked by real on-chain results, not by nonce:
+    //  - deploy steps are done iff the contract's code exists at its CREATE2 address
+    //  - other steps are done iff this browser saw a *successful* receipt for them
+    const KEY = "hookabar-deploy-v2:" + me.toLowerCase();
+    const okSteps = JSON.parse(localStorage.getItem(KEY) || "{}");
+    const isDeploy = (t) => / \(deploy\)$/.test(t.label) && t.contractAddress;
     const states = [];
     for (let i = 0; i < txs.length; i++) {
       const t = txs[i];
-      const want = parseInt(t.nonce);
-      const nonce = await RPC.getTransactionCount(me, "pending");
-      if (nonce > want) { states[i] = "done"; render(states); continue; }
-      if (nonce < want) throw new Error(`Nonce gap: wallet nonce ${nonce}, expected ${want}. Wait a few seconds and press Start again.`);
+      if (isDeploy(t)) {
+        if ((await codeAt(t.contractAddress, false)) !== "0x") { states[i] = "done"; render(states); continue; }
+      } else if (okSteps[i] === t.data.slice(0, 74)) { states[i] = "done"; render(states); continue; }
+
       states[i] = "run"; render(states);
-      $("status").textContent = `Confirm step ${i + 1}/${txs.length} in MetaMask: ${t.label}`;
       const from = await ensureAccount(eth, expectedFrom);
-      const tx = { from, data: t.data, value: "0x0", gas: "0x" + (BigInt(t.gas) * 13n / 10n).toString(16) };
+      const base = { from, to: t.to, data: t.data, value: "0x0" };
+      // Ask live Sepolia for the gas this step needs *now* (gas rules on the live chain may differ from forks)
+      let est;
+      try { est = await retry(() => RPC.estimateGas(base)); }
+      catch (e) { states[i] = "err"; render(states); throw new Error(`Step ${i + 1} (${t.label}) would revert on Sepolia: ${errText(e)}`); }
+      const gas = est * 13n / 10n + 50000n;
+      $("status").textContent = `Confirm step ${i + 1}/${txs.length} in MetaMask: ${t.label} (gas ${gas})`;
+      const tx = { from, data: t.data, value: "0x0", gas: "0x" + gas.toString(16) };
       if (t.to) tx.to = t.to;
       const hash = await eth.request({ method: "eth_sendTransaction", params: [tx] });
       $("status").textContent = `Waiting for step ${i + 1} to confirm… ${hash}`;
       const rc = await waitReceipt(hash);
-      if (rc.status !== 1) { states[i] = "err"; render(states); throw new Error("Transaction reverted: " + hash); }
+      if (Number(rc.status) !== 1) { states[i] = "err"; render(states); throw new Error(`Step ${i + 1} reverted on-chain: ${hash}`); }
+      if (isDeploy(t)) {
+        if ((await codeAt(t.contractAddress, true)) === "0x") { states[i] = "err"; render(states); throw new Error(`Step ${i + 1}: no code at ${t.contractAddress}`); }
+      } else {
+        okSteps[i] = t.data.slice(0, 74);
+        localStorage.setItem(KEY, JSON.stringify(okSteps));
+      }
       states[i] = "done"; render(states);
     }
+    // Final sanity check against the live chain
+    const dep = await (await fetch("../deployments/11155111.json")).json();
+    const hook = new ethers.Contract(dep.hook, ["function positionLiquidity() view returns (uint128)", "function owner() view returns (address)"], RPC);
+    const liq = await retry(() => hook.positionLiquidity());
+    if (liq === 0n) throw new Error("Deployment finished but the vault has no liquidity. Please send a screenshot.");
     $("status").textContent = "All steps done.";
     $("after").style.display = "block";
   } catch (e) {
