@@ -14,13 +14,13 @@ import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {PoolModifyLiquidityTest} from "@uniswap/v4-core/src/test/PoolModifyLiquidityTest.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
-import {BastionHook} from "../src/BastionHook.sol";
+import {HookaBarHook} from "../src/HookaBarHook.sol";
 import {SandwichSimulator} from "../src/demo/SandwichSimulator.sol";
 
-/// @notice Deploys the full Bastion demo: two mock tokens, the hook (address-mined), a Bastion pool,
+/// @notice Deploys the full HookaBar demo: two mock tokens, the hook (address-mined), a HookaBar pool,
 ///         a vanilla 0.30% reference pool with identical liquidity, and test routers.
 ///         Writes all addresses to deployments/<chainId>.json for the frontend & demo script.
-contract DeployBastion is Script {
+contract DeployHookaBar is Script {
     address constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
     uint160 constant SQRT_PRICE_1_1 = 79228162514264337593543950336;
     int24 constant LOWER = -600;
@@ -41,7 +41,7 @@ contract DeployBastion is Script {
     MockERC20 t1;
     PoolSwapTest swapRouter;
     PoolModifyLiquidityTest lpRouter;
-    BastionHook hook;
+    HookaBarHook hook;
     SandwichSimulator simulator;
 
     function run() external {
@@ -55,8 +55,8 @@ contract DeployBastion is Script {
     }
 
     function _deployCore() internal {
-        MockERC20 tA = new MockERC20("Bastion Test Token A", "BTA", 18);
-        MockERC20 tB = new MockERC20("Bastion Test Token B", "BTB", 18);
+        MockERC20 tA = new MockERC20("HookaBar Test Token A", "HBA", 18);
+        MockERC20 tB = new MockERC20("HookaBar Test Token B", "HBB", 18);
         (t0, t1) = address(tA) < address(tB) ? (tA, tB) : (tB, tA);
         t0.mint(deployer, 1_000_000e18);
         t1.mint(deployer, 1_000_000e18);
@@ -65,7 +65,7 @@ contract DeployBastion is Script {
         lpRouter = new PoolModifyLiquidityTest(manager);
         simulator = new SandwichSimulator(swapRouter);
 
-        BastionHook.MevConfig memory cfg = BastionHook.MevConfig({
+        HookaBarHook.MevConfig memory cfg = HookaBarHook.MevConfig({
             baseFee: 3000,
             feePerTick: 100,
             maxFee: 100_000,
@@ -79,13 +79,13 @@ contract DeployBastion is Script {
                 | Hooks.BEFORE_SWAP_FLAG
         );
         bytes memory args = abi.encode(manager, deployer, deployer, uint16(1000), cfg);
-        (address mined, bytes32 salt) = HookMiner.find(CREATE2_DEPLOYER, flags, type(BastionHook).creationCode, args);
-        hook = new BastionHook{salt: salt}(manager, deployer, deployer, uint16(1000), cfg);
+        (address mined, bytes32 salt) = HookMiner.find(CREATE2_DEPLOYER, flags, type(HookaBarHook).creationCode, args);
+        hook = new HookaBarHook{salt: salt}(manager, deployer, deployer, uint16(1000), cfg);
         require(address(hook) == mined, "hook address mismatch");
     }
 
     function _setupPools() internal {
-        // Bastion pool
+        // HookaBar pool
         PoolKey memory key = PoolKey(
             Currency.wrap(address(t0)),
             Currency.wrap(address(t1)),
@@ -113,7 +113,7 @@ contract DeployBastion is Script {
         t0.approve(address(simulator), type(uint256).max);
 
         // Optional: hand curator + owner roles to an admin wallet and fund it with demo tokens
-        address admin = vm.envOr("BASTION_ADMIN", address(0));
+        address admin = vm.envOr("HOOKABAR_ADMIN", address(0));
         if (admin != address(0)) {
             t0.mint(admin, 100_000e18);
             t1.mint(admin, 100_000e18);
@@ -136,7 +136,7 @@ contract DeployBastion is Script {
         vm.writeJson(json, string.concat("deployments/", vm.toString(block.chainid), ".json"));
 
         console2.log("PoolManager :", address(manager));
-        console2.log("BastionHook :", address(hook));
+        console2.log("HookaBarHook :", address(hook));
         console2.log("token0      :", address(t0));
         console2.log("token1      :", address(t1));
         console2.log("swapRouter  :", address(swapRouter));

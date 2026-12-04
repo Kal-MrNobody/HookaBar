@@ -20,8 +20,8 @@ import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import {ERC20} from "solmate/src/tokens/ERC20.sol";
 import {SafeTransferLib} from "solmate/src/utils/SafeTransferLib.sol";
 
-/// @title Bastion Hook: an MEV-shielded, curator-managed liquidity vault for Uniswap v4
-/// @notice Bastion combines three protections with curated, active liquidity management:
+/// @title HookaBar Hook: an MEV-shielded, curator-managed liquidity vault for Uniswap v4
+/// @notice HookaBar combines three protections with curated, active liquidity management:
 ///   1. Reversal Tax (anti-sandwich / backrun capture): a swap that *reverses* the price movement that
 ///      happened earlier in the same anchor window pays a dynamic LP fee proportional to that movement.
 ///      A sandwich's back-run is exactly such a reversal, so the attacker's spread is handed to LPs
@@ -33,7 +33,7 @@ import {SafeTransferLib} from "solmate/src/utils/SafeTransferLib.sol";
 ///      expected tick), so the curator cannot be sandwiched into re-ranging at a manipulated price.
 ///   Vault shares are priced purely pro-rata (liquidity + idle balances), never from spot price, so
 ///   deposits/withdrawals cannot be exploited by price manipulation either.
-contract BastionHook is BaseHook, ERC20, IUnlockCallback {
+contract HookaBarHook is BaseHook, ERC20, IUnlockCallback {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
     using SafeTransferLib for ERC20;
@@ -136,7 +136,7 @@ contract BastionHook is BaseHook, ERC20, IUnlockCallback {
 
     constructor(IPoolManager _manager, address _owner, address _curator, uint16 _perfFeeBps, MevConfig memory _config)
         BaseHook(_manager)
-        ERC20("Bastion Vault Share", "bstLP", 18)
+        ERC20("HookaBar Vault Share", "hbLP", 18)
     {
         owner = _owner;
         emit OwnershipTransferred(address(0), _owner);

@@ -11,7 +11,7 @@ import {ERC20} from "solmate/src/tokens/ERC20.sol";
 
 /// @notice DEMO ONLY. Replays a sandwich bundle (front-run, victim swap, back-run) atomically in one tx,
 ///         the way a block builder would order it, and emits the attacker's PnL. Used by the frontend and
-///         demo script to compare a vanilla pool with the Bastion pool on a live testnet.
+///         demo script to compare a vanilla pool with the HookaBar pool on a live testnet.
 contract SandwichSimulator {
     PoolSwapTest public immutable router;
 

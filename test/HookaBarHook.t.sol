@@ -14,13 +14,13 @@ import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
-import {BastionHook} from "../src/BastionHook.sol";
+import {HookaBarHook} from "../src/HookaBarHook.sol";
 import {SandwichSimulator} from "../src/demo/SandwichSimulator.sol";
 
-contract BastionHookTest is Test, Deployers {
+contract HookaBarHookTest is Test, Deployers {
     using StateLibrary for *;
 
-    BastionHook hook;
+    HookaBarHook hook;
     PoolKey vanillaKey;
     address curator = makeAddr("curator");
     address alice = makeAddr("alice");
@@ -30,8 +30,8 @@ contract BastionHookTest is Test, Deployers {
     uint256 constant LIQ = 1000e18;
     uint24 constant BASE_FEE = 3000;
 
-    function defaultConfig() internal pure returns (BastionHook.MevConfig memory) {
-        return BastionHook.MevConfig({
+    function defaultConfig() internal pure returns (HookaBarHook.MevConfig memory) {
+        return HookaBarHook.MevConfig({
             baseFee: BASE_FEE,
             feePerTick: 100,
             maxFee: 100_000,
@@ -53,16 +53,16 @@ contract BastionHookTest is Test, Deployers {
             ) ^ (0x4444 << 144)
         );
         deployCodeTo(
-            "BastionHook.sol:BastionHook",
+            "HookaBarHook.sol:HookaBarHook",
             abi.encode(manager, address(this), curator, uint16(1000), defaultConfig()),
             flags
         );
-        hook = BastionHook(flags);
+        hook = HookaBarHook(flags);
 
         MockERC20(Currency.unwrap(currency0)).approve(address(hook), type(uint256).max);
         MockERC20(Currency.unwrap(currency1)).approve(address(hook), type(uint256).max);
 
-        // Bastion pool (dynamic fee)
+        // HookaBar pool (dynamic fee)
         (key,) = initPool(currency0, currency1, IHooks(address(hook)), LPFeeLibrary.DYNAMIC_FEE_FLAG, SQRT_PRICE_1_1);
         vm.prank(curator);
         hook.rebalance(LOWER, UPPER, 0, 0); // set initial range (no liquidity yet)
@@ -110,7 +110,7 @@ contract BastionHookTest is Test, Deployers {
                 CustomRevert.WrappedError.selector,
                 address(hook),
                 IHooks.beforeAddLiquidity.selector,
-                abi.encodeWithSelector(BastionHook.DirectLiquidityDisabled.selector),
+                abi.encodeWithSelector(HookaBarHook.DirectLiquidityDisabled.selector),
                 abi.encodeWithSelector(Hooks.HookCallFailed.selector)
             )
         );
@@ -182,21 +182,21 @@ contract BastionHookTest is Test, Deployers {
     }
 
     /// @notice The headline result: the same sandwich is profitable on a vanilla 0.30% pool and
-    ///         loses money on the Bastion pool, while the victim gets the exact same execution.
-    function test_sandwichProfitableOnVanilla_unprofitableOnBastion() public {
+    ///         loses money on the HookaBar pool, while the victim gets the exact same execution.
+    function test_sandwichProfitableOnVanilla_unprofitableOnHookaBar() public {
         uint256 front = 5e18;
         uint256 victim = 20e18;
 
         uint256 snap = vm.snapshotState();
         (int256 vanillaProfit, uint256 vanillaVictimOut) = _sandwich(vanillaKey, front, victim);
         vm.revertToState(snap);
-        (int256 bastionProfit, uint256 bastionVictimOut) = _sandwich(key, front, victim);
+        (int256 hookabarProfit, uint256 hookabarVictimOut) = _sandwich(key, front, victim);
 
         console2.log("vanilla attacker profit (token0 wei):", vanillaProfit);
-        console2.log("bastion attacker profit (token0 wei):", bastionProfit);
+        console2.log("hookabar attacker profit (token0 wei):", hookabarProfit);
         assertGt(vanillaProfit, 0, "sandwich works on vanilla pool");
-        assertLt(bastionProfit, 0, "sandwich loses money on Bastion");
-        assertEq(bastionVictimOut, vanillaVictimOut, "victim pays only the base fee");
+        assertLt(hookabarProfit, 0, "sandwich loses money on HookaBar");
+        assertEq(hookabarVictimOut, vanillaVictimOut, "victim pays only the base fee");
     }
 
     function testFuzz_sandwichNeverProfitable(uint256 front, uint256 victim) public {
@@ -207,7 +207,7 @@ contract BastionHookTest is Test, Deployers {
     }
 
     function test_sandwichValueFlowsToLPs() public {
-        // LP value after a sandwich: Bastion LPs capture the tax as fees
+        // LP value after a sandwich: HookaBar LPs capture the tax as fees
         _sandwich(key, 5e18, 20e18);
         hook.compound();
         uint256 lpFees0 = hook.idle0();
@@ -219,7 +219,7 @@ contract BastionHookTest is Test, Deployers {
             ModifyLiquidityParams({tickLower: LOWER, tickUpper: UPPER, liquidityDelta: 0, salt: 0}),
             ZERO_BYTES
         );
-        console2.log("bastion LP fees token0/token1:", lpFees0, lpFees1);
+        console2.log("hookabar LP fees token0/token1:", lpFees0, lpFees1);
         console2.log("vanilla LP fees token0/token1:", uint128(vFees.amount0()), uint128(vFees.amount1()));
         assertGt(lpFees1, uint128(vFees.amount1()) * 5, "LPs capture the back-run");
     }
@@ -250,7 +250,7 @@ contract BastionHookTest is Test, Deployers {
         (uint256 in0, uint256 in1) = hook.deposit(100e18, p0, p1, alice);
         assertEq(hook.balanceOf(alice), 100e18);
 
-        vm.expectRevert(BastionHook.SharesLocked.selector);
+        vm.expectRevert(HookaBarHook.SharesLocked.selector);
         hook.withdraw(100e18, 0, 0, alice);
 
         vm.roll(block.number + 5);
@@ -264,7 +264,7 @@ contract BastionHookTest is Test, Deployers {
 
     function test_depositSlippageReverts() public {
         (uint256 p0, uint256 p1) = hook.previewDeposit(10e18);
-        vm.expectRevert(BastionHook.Slippage.selector);
+        vm.expectRevert(HookaBarHook.Slippage.selector);
         hook.deposit(10e18, p0 / 2, p1, address(this));
     }
 
@@ -272,7 +272,7 @@ contract BastionHookTest is Test, Deployers {
         hook.deposit(10e18, type(uint256).max, type(uint256).max, address(this));
         hook.transfer(alice, 10e18);
         vm.prank(alice);
-        vm.expectRevert(BastionHook.SharesLocked.selector);
+        vm.expectRevert(HookaBarHook.SharesLocked.selector);
         hook.withdraw(10e18, 0, 0, alice);
     }
 
@@ -331,7 +331,7 @@ contract BastionHookTest is Test, Deployers {
     }
 
     function test_rebalanceOnlyCurator() public {
-        vm.expectRevert(BastionHook.NotCurator.selector);
+        vm.expectRevert(HookaBarHook.NotCurator.selector);
         hook.rebalance(-1200, 1200, 0, 5);
     }
 
@@ -340,7 +340,7 @@ contract BastionHookTest is Test, Deployers {
         swap(key, true, -15e18, ZERO_BYTES);
         int24 tick = hook.currentTick();
         vm.prank(curator);
-        vm.expectRevert(abi.encodeWithSelector(BastionHook.PriceManipulated.selector, tick, int24(0)));
+        vm.expectRevert(abi.encodeWithSelector(HookaBarHook.PriceManipulated.selector, tick, int24(0)));
         hook.rebalance(-1200, 1200, tick, 5); // even if curator "expects" the manipulated tick
     }
 
@@ -349,15 +349,15 @@ contract BastionHookTest is Test, Deployers {
         vm.roll(block.number + 1); // manipulation from a previous block -> caught by expectedTick
         int24 tick = hook.currentTick();
         vm.prank(curator);
-        vm.expectRevert(abi.encodeWithSelector(BastionHook.PriceManipulated.selector, tick, int24(0)));
+        vm.expectRevert(abi.encodeWithSelector(HookaBarHook.PriceManipulated.selector, tick, int24(0)));
         hook.rebalance(-1200, 1200, 0, 5);
     }
 
     function test_rebalanceRejectsBadRange() public {
         vm.startPrank(curator);
-        vm.expectRevert(BastionHook.InvalidRange.selector);
+        vm.expectRevert(HookaBarHook.InvalidRange.selector);
         hook.rebalance(-1201, 1200, 0, 5);
-        vm.expectRevert(BastionHook.InvalidRange.selector);
+        vm.expectRevert(HookaBarHook.InvalidRange.selector);
         hook.rebalance(600, -600, 0, 5);
         vm.stopPrank();
     }
@@ -374,14 +374,14 @@ contract BastionHookTest is Test, Deployers {
     // ---------------------------------------------------------------- governance
 
     function test_governanceBounds() public {
-        BastionHook.MevConfig memory c = defaultConfig();
+        HookaBarHook.MevConfig memory c = defaultConfig();
         c.maxFee = 300_000;
-        vm.expectRevert(BastionHook.InvalidConfig.selector);
+        vm.expectRevert(HookaBarHook.InvalidConfig.selector);
         hook.setConfig(c);
-        vm.expectRevert(BastionHook.InvalidConfig.selector);
+        vm.expectRevert(HookaBarHook.InvalidConfig.selector);
         hook.setCurator(curator, 2001);
         vm.prank(alice);
-        vm.expectRevert(BastionHook.NotOwner.selector);
+        vm.expectRevert(HookaBarHook.NotOwner.selector);
         hook.setCurator(alice, 0);
     }
 

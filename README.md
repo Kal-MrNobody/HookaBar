@@ -1,8 +1,8 @@
-# 🏰 Bastion: MEV-Shielded Curated Liquidity Hook for Uniswap v4
+# 🪝 HookaBar: MEV-Shielded Curated Liquidity Hook for Uniswap v4
 
 > **UHI11 Hookathon** · Theme: *Active Management & Curation* (Vault & curated LP hooks) + MEV protection
 
-Bastion is a Uniswap v4 hook that turns a pool into a **curator-managed liquidity vault** with three layers of on-chain MEV protection:
+HookaBar is a Uniswap v4 hook that turns a pool into a **curator-managed liquidity vault** with three layers of on-chain MEV protection:
 
 | Layer | Attack it stops | How |
 |---|---|---|
@@ -20,7 +20,7 @@ Bastion is a Uniswap v4 hook that turns a pool into a **curator-managed liquidit
   * **JIT LPs** add liquidity just before a large swap and remove it right after, skimming fees from the long-term LPs;
   * vaults that price shares from **spot price** can be drained by manipulating the price around deposits and withdrawals.
 
-Bastion addresses all of these in a single hook, on-chain, with no oracle, auction infrastructure or off-chain service.
+HookaBar addresses all of these in a single hook, on-chain, with no oracle, auction infrastructure or off-chain service.
 
 ## 2. How it works
 
@@ -49,7 +49,7 @@ With `feePerTick = 100` pips (1 bp per tick ≈ 1 bp of price), the tax roughly 
 
 ### 2.2 Curated vault
 
-* The hook owns a single concentrated position `[tickLower, tickUpper]` and issues ERC-20 shares (`bstLP`).
+* The hook owns a single concentrated position `[tickLower, tickUpper]` and issues ERC-20 shares (`hbLP`).
 * **Deposit / withdraw are pro-rata**: shares ↔ the same fraction of the position's liquidity **plus** the same fraction of idle balances. No spot-price valuation means no oracle and no manipulation of the share price.
 * Fees are realized ("poked") at the start of every vault action, so share math always includes them. A **performance fee** (≤ 20%, default 10%) goes to the curator.
 * **Curator** (whitelisted by the owner/governance) calls `rebalance(newLower, newUpper, expectedTick, tolerance)`: pull all liquidity, re-range, redeploy the idle balances.
@@ -64,7 +64,7 @@ With `feePerTick = 100` pips (1 bp per tick ≈ 1 bp of price), the tax roughly 
 ## 3. Architecture
 
 ```
-            ┌──────────────── BastionHook (BaseHook + ERC20 shares + IUnlockCallback) ─────────────────┐
+            ┌──────────────── HookaBarHook (BaseHook + ERC20 shares + IUnlockCallback) ─────────────────┐
  trader ──► │ beforeSwap: roll anchor → compute reversal tax → return fee | OVERRIDE_FEE_FLAG          │
  LP ──────► │ deposit / withdraw ──► poolManager.unlock ──► poke fees → pro-rata add/remove → settle   │
  curator ─► │ rebalance (guarded) ─► poolManager.unlock ──► remove all → re-range → redeploy idle      │
@@ -74,10 +74,10 @@ With `feePerTick = 100` pips (1 bp per tick ≈ 1 bp of price), the tax roughly 
 
 | File | Purpose |
 |---|---|
-| [`src/BastionHook.sol`](src/BastionHook.sol) | The hook: reversal tax, vault, curator, JIT shield |
+| [`src/HookaBarHook.sol`](src/HookaBarHook.sol) | The hook: reversal tax, vault, curator, JIT shield |
 | [`src/demo/SandwichSimulator.sol`](src/demo/SandwichSimulator.sol) | Demo helper that replays a sandwich bundle atomically (as a builder would) |
-| [`test/BastionHook.t.sol`](test/BastionHook.t.sol) | 26 unit + fuzz tests, including a head-to-head comparison with a vanilla pool |
-| [`script/DeployBastion.s.sol`](script/DeployBastion.s.sol) | Deploys tokens, mines the hook address, creates the Bastion + vanilla reference pools |
+| [`test/HookaBarHook.t.sol`](test/HookaBarHook.t.sol) | 26 unit + fuzz tests, including a head-to-head comparison with a vanilla pool |
+| [`script/DeployHookaBar.s.sol`](script/DeployHookaBar.s.sol) | Deploys tokens, mines the hook address, creates the HookaBar + vanilla reference pools |
 | [`script/SandwichDemo.s.sol`](script/SandwichDemo.s.sol) | Runs the same sandwich on both pools on-chain and prints attacker PnL |
 | [`frontend/index.html`](frontend/index.html) | No-build dApp: live fee/anchor dashboard, sandwich arena, swap, vault, curator console |
 
@@ -88,9 +88,9 @@ Same pool (1000e18 liquidity on [-600, 600]), same sandwich (front-run 5 token0,
 | Pool | Attacker PnL | Victim receives | LP fees (token1) |
 |---|---|---|---|
 | Vanilla 0.30% | **+0.1688** token0 ✅ attacker wins | 19.3586 token1 | 0.0149 |
-| **Bastion** | **−0.0804** token0 ❌ attacker loses | 19.3586 token1 (identical) | **0.2290 (~15×)** |
+| **HookaBar** | **−0.0804** token0 ❌ attacker loses | 19.3586 token1 (identical) | **0.2290 (~15×)** |
 
-The fuzz test `testFuzz_sandwichNeverProfitable` checks that for any front-run in [0.5, 30] and any victim size in [0.5, 30] (256 runs), the sandwich always loses money on Bastion.
+The fuzz test `testFuzz_sandwichNeverProfitable` checks that for any front-run in [0.5, 30] and any victim size in [0.5, 30] (256 runs), the sandwich always loses money on HookaBar.
 
 ![frontend](docs/frontend.png)
 
@@ -107,7 +107,7 @@ Local end-to-end demo:
 
 ```bash
 anvil &
-forge script script/DeployBastion.s.sol --rpc-url http://127.0.0.1:8545 --broadcast \
+forge script script/DeployHookaBar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast \
   --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 forge script script/SandwichDemo.s.sol --rpc-url http://127.0.0.1:8545 --broadcast \
   --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
@@ -117,19 +117,30 @@ python3 -m http.server 8080   # open http://localhost:8080/frontend/index.html
 Testnet (Unichain Sepolia, Sepolia, Base Sepolia and Arbitrum Sepolia PoolManagers are wired in):
 
 ```bash
-BASTION_ADMIN=<your wallet> forge script script/DeployBastion.s.sol \
+HOOKABAR_ADMIN=<your wallet> forge script script/DeployHookaBar.s.sol \
   --rpc-url https://sepolia.unichain.org --broadcast --private-key $PK
 ```
 
-`BASTION_ADMIN` receives the owner and curator roles plus 100k of each demo token, so it can use every frontend panel. Addresses are written to `deployments/<chainId>.json`, which the frontend loads automatically for the connected chain.
+`HOOKABAR_ADMIN` receives the owner and curator roles plus 100k of each demo token, so it can use every frontend panel. Addresses are written to `deployments/<chainId>.json`, which the frontend loads automatically for the connected chain.
 
 ## 6. Deployments
 
-See [`deployments/`](deployments/). Testnet addresses are listed in [`DEPLOYMENTS.md`](DEPLOYMENTS.md) once deployed.
+**Ethereum Sepolia** (chain 11155111), deployed from the project wallet `0xC07d95248860eD400A3964154e9169903Cbfa8ce` through [`frontend/deploy.html`](frontend/deploy.html), which replays the `DeployHookaBar` broadcast via MetaMask:
+
+| Contract | Address |
+|---|---|
+| Uniswap v4 PoolManager | [`0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`](https://sepolia.etherscan.io/address/0xE03A1074c86CFeDd5C142C4F04F1a1536e203543) |
+| **HookaBarHook** | [`0x417cc330BD552bE68AC2276F5Cc2CC0614F5f880`](https://sepolia.etherscan.io/address/0x417cc330BD552bE68AC2276F5Cc2CC0614F5f880) |
+| Token0 (HBA/HBB) | [`0xab3a8aEC53E32E2094A2BBbA5f1297208F6D5793`](https://sepolia.etherscan.io/address/0xab3a8aEC53E32E2094A2BBbA5f1297208F6D5793) |
+| Token1 | [`0xC5919d4acDf7d10a4033f7aB285D18a6eE346725`](https://sepolia.etherscan.io/address/0xC5919d4acDf7d10a4033f7aB285D18a6eE346725) |
+| PoolSwapTest router | [`0x870eF8d3b3F21EC30F74405fF6aE8d2E3502C3Bc`](https://sepolia.etherscan.io/address/0x870eF8d3b3F21EC30F74405fF6aE8d2E3502C3Bc) |
+| SandwichSimulator (demo) | [`0xe9172CB5af2556551168BbA6C9c0872bf7cC8E54`](https://sepolia.etherscan.io/address/0xe9172CB5af2556551168BbA6C9c0872bf7cC8E54) |
+
+Frontend: `https://kal-mrnobody.github.io/HookaBar/frontend/` (GitHub Pages from `main`, root folder).
 
 ## 7. Partner integrations
 
-**No partner integrations.** Bastion is pure Uniswap v4 (v4-core + v4-periphery `BaseHook`) and needs no oracle or off-chain infrastructure.
+**No partner integrations.** HookaBar is pure Uniswap v4 (v4-core + v4-periphery `BaseHook`) and needs no oracle or off-chain infrastructure.
 
 ## 8. Design notes, trade-offs and limitations
 

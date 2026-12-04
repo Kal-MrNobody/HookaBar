@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HookaBar: deploy from your wallet (Sepolia)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+<style>
+  body { margin:0; font-family: Inter, system-ui, sans-serif; background:#0d0f14; color:#e6e8ee; }
+  main { max-width:760px; margin:0 auto; padding:24px; }
+  h1 { font-size:20px; } h1 span { color:#ff4fa3; }
+  p { color:#8a93a6; font-size:14px; line-height:1.5; }
+  button { background:#ff4fa3; color:#fff; border:0; border-radius:9px; padding:12px 16px; font-weight:600; font-size:15px; cursor:pointer; margin:6px 6px 6px 0; }
+  button:disabled { opacity:.5; }
+  ol { padding-left:20px; } li { margin:6px 0; font-size:13.5px; font-family: ui-monospace, Menlo, monospace; }
+  .done { color:#3ddc97; } .run { color:#ffc857; } .err { color:#ff6b6b; }
+  #status { margin:12px 0; font-size:14px; }
+  a { color:#ff4fa3; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🪝 <span>HookaBar</span>: deploy with your own wallet</h1>
+  <p>This page sends the pre-built HookaBar deployment from <b>your</b> connected wallet on <b>Ethereum Sepolia</b>, one transaction at a time. Each one needs a MetaMask confirmation. Your private key never leaves MetaMask. The transactions are the exact ones produced by <code>forge script script/DeployHookaBar.s.sol</code> for deployer <code id="expected"></code>, and were tested on a fork of Sepolia.</p>
+  <p>Don't send any other transaction from this wallet until all steps are ✅: contract addresses depend on your nonce. If you close the page, just reopen it and press Start again. Finished steps are detected and skipped.</p>
+  <button id="go">Connect &amp; Start deployment</button>
+  <div id="status"></div>
+  <ol id="list"></ol>
+  <div id="after" style="display:none">
+    <p class="done">✅ Deployment complete! Open the <a href="./index.html">HookaBar dashboard</a> to run the sandwich demo.</p>
+  </div>
+</main>
+<script>
+const CHAIN_ID = 11155111;
+const $ = (id) => document.getElementById(id);
+let txs = [];
+
+function render(states) {
+  $("list").innerHTML = txs.map((t, i) => {
+    const s = states[i] || "";
+    const icon = s === "done" ? "✅" : s === "run" ? "⏳" : s === "err" ? "❌" : "▫️";
+    return `<li class="${s}">${icon} #${parseInt(t.nonce)} ${t.label}${t.contractAddress ? " → " + t.contractAddress.slice(0, 10) + "…" : ""}</li>`;
+  }).join("");
+}
+
+async function start() {
+  $("go").disabled = true;
+  try {
+    if (!window.ethereum) throw new Error("No wallet found. Open this page in MetaMask's browser or desktop Chrome with MetaMask.");
+    txs = await (await fetch("./deploy-txs.11155111.json")).json();
+    const expectedFrom = (await (await fetch("../deployments/11155111.json")).json()).deployer;
+    $("expected").textContent = expectedFrom;
+    const provider = new ethers.BrowserProvider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    try { await provider.send("wallet_switchEthereumChain", [{ chainId: "0x" + CHAIN_ID.toString(16) }]); } catch {}
+    const net = await provider.getNetwork();
+    if (Number(net.chainId) !== CHAIN_ID) throw new Error("Please switch MetaMask to Sepolia");
+    const signer = await provider.getSigner();
+    const me = await signer.getAddress();
+    if (me.toLowerCase() !== expectedFrom.toLowerCase()) throw new Error(`Connected ${me}, but the deployment was built for ${expectedFrom}`);
+
+    const states = [];
+    for (let i = 0; i < txs.length; i++) {
+      const t = txs[i];
+      const want = parseInt(t.nonce);
+      const nonce = await provider.getTransactionCount(me, "pending");
+      if (nonce > want) { states[i] = "done"; render(states); continue; }
+      if (nonce < want) throw new Error(`Nonce gap: wallet nonce ${nonce}, expected ${want}`);
+      states[i] = "run"; render(states);
+      $("status").textContent = `Confirm step ${i + 1}/${txs.length} in MetaMask: ${t.label}`;
+      const req = { to: t.to || undefined, data: t.data, value: BigInt(t.value || "0x0"), gasLimit: BigInt(t.gas) * 13n / 10n, nonce: want };
+      const sent = await signer.sendTransaction(req);
+      $("status").textContent = `Waiting for step ${i + 1} to confirm… ${sent.hash}`;
+      const rc = await sent.wait();
+      if (rc.status !== 1) { states[i] = "err"; render(states); throw new Error("Transaction reverted: " + sent.hash); }
+      states[i] = "done"; render(states);
+    }
+    $("status").textContent = "All steps done.";
+    $("after").style.display = "block";
+  } catch (e) {
+    $("status").innerHTML = `<span class="err">${e.shortMessage || e.message}</span>`;
+    $("go").disabled = false;
+  }
+}
+$("go").onclick = start;
+fetch("./deploy-txs.11155111.json").then(r => r.json()).then(j => { txs = j; render([]); });
+</script>
+</body>
+</html>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Bastion: MEV-Shielded Curated Liquidity (Uniswap v4 Hook)</title>
+<title>HookaBar: MEV-Shielded Curated Liquidity (Uniswap v4 Hook)</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
 <style>
   :root { --bg:#0d0f14; --panel:#151922; --line:#252b38; --text:#e6e8ee; --muted:#8a93a6; --accent:#ff4fa3; --good:#3ddc97; --bad:#ff6b6b; --warn:#ffc857; }
@@ -41,7 +41,7 @@
 <body>
 <header>
   <div>
-    <h1>🏰 <span>Bastion</span> Hook</h1>
+    <h1>🪝 <span>HookaBar</span> Hook</h1>
     <div class="sub">MEV-shielded, curator-managed liquidity for Uniswap v4: reversal tax · JIT shield · manipulation-guarded rebalancing</div>
   </div>
   <div style="text-align:right">
@@ -68,14 +68,14 @@
 
   <section class="card wide">
     <h2>⚔️ Sandwich arena</h2>
-    <p class="desc">Replays an atomic sandwich bundle (attacker front-run → victim swap → attacker back-run) exactly as a block builder would order it, on a <b>vanilla 0.30% pool</b> and on the <b>Bastion pool</b>. Both pools hold identical liquidity in the same range.</p>
+    <p class="desc">Replays an atomic sandwich bundle (attacker front-run → victim swap → attacker back-run) exactly as a block builder would order it, on a <b>vanilla 0.30% pool</b> and on the <b>HookaBar pool</b>. Both pools hold identical liquidity in the same range.</p>
     <div class="row">
       <div><label>Attacker front-run (token0)</label><input id="sw-front" value="5" /></div>
       <div><label>Victim swap (token0)</label><input id="sw-victim" value="20" /></div>
     </div>
     <div class="row">
       <button id="run-vanilla" class="secondary">Sandwich the vanilla pool</button>
-      <button id="run-bastion">Sandwich the Bastion pool</button>
+      <button id="run-hookabar">Sandwich the HookaBar pool</button>
     </div>
     <table>
       <thead><tr><th>Pool</th><th>Attacker PnL (token0)</th><th>Victim received (token1)</th><th>Tx</th></tr></thead>
@@ -84,7 +84,7 @@
   </section>
 
   <section class="card">
-    <h2>🔁 Swap on Bastion</h2>
+    <h2>🔁 Swap on HookaBar</h2>
     <p class="desc">Swap through the hooked pool. Swap twice in opposite directions inside one block (or watch the fee panel after a big trade) to see the reversal tax.</p>
     <label>Direction</label>
     <select id="swap-dir"><option value="1">Sell token0 → token1</option><option value="0">Sell token1 → token0</option></select>
@@ -174,7 +174,7 @@ const $ = (id) => document.getElementById(id);
 const log = (m) => { $("log").textContent = `[${new Date().toLocaleTimeString()}] ${m}\n` + $("log").textContent; };
 const fmt = (x, dp = 4) => Number(ethers.formatUnits(x, 18)).toLocaleString(undefined, { maximumFractionDigits: dp });
 const pct = (fee) => (Number(fee) / 10000).toFixed(2) + "%";
-const bastionKey = () => [d.token0, d.token1, DYNAMIC_FEE, 60, d.hook];
+const hookabarKey = () => [d.token0, d.token1, DYNAMIC_FEE, 60, d.hook];
 const vanillaKey = () => [d.token0, d.token1, 3000, 60, ethers.ZeroAddress];
 
 async function connect() {
@@ -240,12 +240,12 @@ async function tx(label, fn) {
   } catch (e) { log(`${label} ✖ ${e.shortMessage || e.message}`); }
 }
 
-async function runSandwich(isBastion) {
+async function runSandwich(isHookaBar) {
   const front = ethers.parseUnits($("sw-front").value, 18);
   const victim = ethers.parseUnits($("sw-victim").value, 18);
   await ensureApproval(t0, d.simulator, front + victim);
-  const r = await tx(`Sandwich on ${isBastion ? "Bastion" : "vanilla"} pool`, () =>
-    sim.simulate(isBastion ? bastionKey() : vanillaKey(), front, victim));
+  const r = await tx(`Sandwich on ${isHookaBar ? "HookaBar" : "vanilla"} pool`, () =>
+    sim.simulate(isHookaBar ? hookabarKey() : vanillaKey(), front, victim));
   if (!r) return;
   const iface = new ethers.Interface(SIM_ABI);
   for (const l of r.logs) {
@@ -254,7 +254,7 @@ async function runSandwich(isBastion) {
       if (ev && ev.name === "SandwichResult") {
         const pnl = ev.args.attackerPnl0;
         const row = document.createElement("tr");
-        row.innerHTML = `<td>${isBastion ? "🏰 Bastion" : "🍦 Vanilla 0.30%"}</td>
+        row.innerHTML = `<td>${isHookaBar ? "🪝 HookaBar" : "🍦 Vanilla 0.30%"}</td>
           <td class="${pnl > 0n ? "bad" : "good"}">${pnl > 0n ? "+" : ""}${fmt(pnl)} ${pnl > 0n ? "(attacker wins)" : "(attacker loses)"}</td>
           <td>${fmt(ev.args.victimOut1)}</td><td class="sub">${r.hash.slice(0, 10)}…</td>`;
         $("arena").prepend(row);
@@ -265,14 +265,14 @@ async function runSandwich(isBastion) {
 
 $("connect").onclick = connect;
 $("run-vanilla").onclick = () => runSandwich(false);
-$("run-bastion").onclick = () => runSandwich(true);
+$("run-hookabar").onclick = () => runSandwich(true);
 $("do-swap").onclick = async () => {
   const z = $("swap-dir").value === "1";
   const amt = ethers.parseUnits($("swap-amt").value, 18);
   await ensureApproval(z ? t0 : t1, d.swapRouter, amt);
   const q = await hook.quoteFee(z);
   log(`Quoted LP fee for this swap: ${pct(q[0])}`);
-  await tx("Swap", () => router.swap(bastionKey(), [z, -amt, z ? MIN_SQRT : MAX_SQRT], [false, false], "0x"));
+  await tx("Swap", () => router.swap(hookabarKey(), [z, -amt, z ? MIN_SQRT : MAX_SQRT], [false, false], "0x"));
 };
 $("v-faucet").onclick = async () => {
   await tx("Mint 1000 token0", () => t0.mint(me, ethers.parseUnits("1000", 18)));

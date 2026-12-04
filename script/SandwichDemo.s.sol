@@ -6,11 +6,11 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
-import {BastionHook} from "../src/BastionHook.sol";
+import {HookaBarHook} from "../src/HookaBarHook.sol";
 import {SandwichSimulator} from "../src/demo/SandwichSimulator.sol";
 
 /// @notice Runs the same atomic sandwich bundle (front-run 5, victim 20, back-run) against the vanilla
-///         0.30% pool and the Bastion pool on a deployed network and prints the attacker's PnL on each.
+///         0.30% pool and the HookaBar pool on a deployed network and prints the attacker's PnL on each.
 contract SandwichDemo is Script {
     function run() external {
         string memory json = vm.readFile(string.concat("deployments/", vm.toString(block.chainid), ".json"));
@@ -28,8 +28,8 @@ contract SandwichDemo is Script {
         vm.stopBroadcast();
 
         console2.log("VANILLA attacker PnL (token0 wei):", vPnl);
-        console2.log("BASTION attacker PnL (token0 wei):", bPnl);
-        console2.log("victim out (vanilla / bastion):", vOut, bOut);
-        console2.log("Bastion taxed swaps so far:", BastionHook(hook).taxedSwaps());
+        console2.log("HOOKABAR attacker PnL (token0 wei):", bPnl);
+        console2.log("victim out (vanilla / hookabar):", vOut, bOut);
+        console2.log("HookaBar taxed swaps so far:", HookaBarHook(hook).taxedSwaps());
     }
 }
