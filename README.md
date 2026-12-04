@@ -136,7 +136,9 @@ HOOKABAR_ADMIN=<your wallet> forge script script/DeployHookaBar.s.sol \
 | PoolSwapTest router | [`0x5cAd4b260c8988c65f04BC77a21F149896ac3293`](https://sepolia.etherscan.io/address/0x5cAd4b260c8988c65f04BC77a21F149896ac3293) |
 | SandwichSimulator (demo) | [`0x63D6593E8741beFDf588199D8c70Da7505f100c2`](https://sepolia.etherscan.io/address/0x63D6593E8741beFDf588199D8c70Da7505f100c2) |
 
-Frontend: `https://kal-mrnobody.github.io/HookaBar/frontend/` (GitHub Pages from `main`, root folder).
+Frontend: **Live frontend: https://hookabar.vercel.app** (dashboard + sandwich arena), wallet deploy page: https://hookabar.vercel.app/frontend/deploy.html
+
+Verified on live Sepolia (read-only `eth_call` of the same sandwich bundle against both pools): vanilla attacker PnL **+0.1688** token0, HookaBar attacker PnL **−0.0804** token0, victim output identical (19.3586 token1).
 
 ## 7. Partner integrations
 

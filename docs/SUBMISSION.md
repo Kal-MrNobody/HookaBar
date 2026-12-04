@@ -18,7 +18,7 @@ Copy and paste these into the Tally form. Fields marked ✏️ need your input.
 | GitHub repo | https://github.com/Kal-MrNobody/HookaBar (branch `main`) |
 | Repo public? | Yes |
 | Demo video | ✏️ your Loom/YouTube link (≤ 5 min, **your own voice**) |
-| Project link (frontend) | `https://kal-mrnobody.github.io/HookaBar/frontend/` (after enabling GitHub Pages) · Hook on Sepolia: `0x417cc330BD552bE68AC2276F5Cc2CC0614F5f880` |
+| Project link (frontend) | **https://hookabar.vercel.app** · Hook on Sepolia: `0x417cc330BD552bE68AC2276F5Cc2CC0614F5f880` |
 
 ### 1–2 sentence description
 HookaBar is a Uniswap v4 hook that turns a pool into a curator-managed liquidity vault with built-in MEV protection. A same-block "reversal tax" makes sandwich back-runs pay their spread to LPs, direct JIT liquidity is blocked, and the curator's rebalances revert if the price has been manipulated.
